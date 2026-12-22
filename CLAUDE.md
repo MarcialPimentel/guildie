@@ -55,24 +55,27 @@ See `docs/README.md` for every doc, its role and whether it's current or histori
 
 ## Ship and build notes
 
-_Read by the `ship`, `next-build` and `prod-run` skills, which keep no per-game notes of their own. Keep this section current when the deploy or build process changes._
+_Read by the `deploy`, `next-build` and `prod-run` skills, which keep no per-game notes of their own. Keep this section current when the deploy or build process changes._
 
 ### Shipping (merge, deploy, live check)
 
 - **Default branch:** `main`. **Merge style:** squash.
-- **Deploy:** `.github/workflows/deploy.yml` ("Deploy") runs on push to `main`: checks (PHP, API smoke test, TypeScript web client build, Playwright browser test), then FTPS upload of the server code and the web client to marz.gg. The client was Godot until 0.4.0. Database migrations apply themselves on the next request.
+- **Tests run on the PR, not on the merge.** The `checks` job in `.github/workflows/deploy.yml` ("Deploy") runs on every PR and takes about 6–8 minutes: PHP syntax, content validator, migration check, API smoke test, web client build, realtime room tests, and the Playwright browser tests. So before merging, make sure the branch is up to date with `main`; if it isn't, merge `main` into it and let the checks run again.
+- **Deploy:** the same workflow runs on push to `main` and takes about 2 minutes. `build` checks PHP syntax and content and builds the packages, `deploy` uploads the server code and the web client to marz.gg over FTPS and does its own live check, and `realtime` restarts the living city's rooms (a failure there doesn't stop the game deploy). `checks` shows as skipped, which is normal. Every merge deploys, docs-only ones too. Database migrations apply themselves on the next request.
 - **Live check:** `curl -s "https://marz.gg/games/guildie/api/index.php?action=ping"`
-  - `data.build` must be `"<contents of VERSION> (build <deploy run number>)"`, e.g. `0.3.0 (build 13)`.
-  - `data.schema` should equal the highest number in `server/migrations/NNN_*.sql` (e.g. `004_trade_offers.sql` → 4). Migrations apply on the first request after the upload, so the ping call itself triggers it; retry once if it still shows the old number.
-  - `data.tick.seconds_since` should be under 300; if not, mention it (the cron tick may be stalled) but don't fail the ship over it.
-- **Rules:** release PRs bump `VERSION`; check that it changed. Merging only the PR Marz named is a hard rule here.
+  - `data.build` must be `"<contents of VERSION> (build <run number of the Deploy run for the merge>)"`, e.g. `0.20.0 (build 122)`. A docs-only merge keeps the version and only raises the build number. The ping doesn't report a commit.
+  - `data.schema` should equal the highest number in `server/migrations/NNN_*.sql` (e.g. `013_order_quality.sql` → 13). Migrations apply on the first request after the upload, so the ping call itself triggers it; retry once if it still shows the old number.
+  - `data.tick.seconds_since` should be about 300 or less; if it's well over, mention it (the cron tick may be stalled) but don't fail the ship over it.
+  - If the Deploy run warns "Live check blocked by captcha", the upload worked but GitHub couldn't see the site. Do the ping from Marz's PC or a browser.
+- **Release PRs bump `VERSION`**; check that it changed. Docs-only PRs don't.
 - **Playtest link:** https://marz.gg/games/guildie/ (the footer shows client and server build).
 
 ### Planning and building the next build
 
-- **Where the next build comes from:** GitHub milestones M0–M4 and their open issues (the earliest open milestone with open issues), plus `docs/GDD.md` and `docs/systems.md` (systems.md says which system a feature belongs to and what it owns; its milestone plans may not be issues yet). Playtest notes arrive as issues labelled `playtest-feedback` and through the in-game Feedback page.
-- **Version:** bump `VERSION`: minor (0.3.0 → 0.4.0) for new features, patch (0.3.0 → 0.3.1) for fixes and tuning. The build is named after it ("0.3.0: City tab and direct trades").
-- **Branch / PR:** `release/<version>`, one PR for the build, one commit per issue, `Closes #N` for each. PR title `<version>: <short summary>`. Squash-merged.
-- **Before the PR:** `tools/smoke_test.py` against a local server, `npm run build` in `client/` (type check + Vite build), and the Playwright browser test in `client/tests/`. CI runs all of them on a phone and a desktop screen.
-- **Docs in the same PR:** GDD Decision Log for every decision Marz made, `docs/systems.md` for any system change, the playtest guide (`docs/playtest-*.md`) with the new steps, `docs/deploy.md` for any manual step, `VERSION`.
+- **Where the next build comes from:** the earliest open GitHub milestone (M0–M4) with open issues. If none has any, use the roadmap in `docs/GDD.md` §12 and `docs/systems.md` (which system a feature belongs to and what it owns; its milestone plans may not be issues yet), plus open issues with no milestone.
+- **Playtest notes** arrive as issues labelled `playtest-feedback` and through the in-game Feedback button. Marz reads those on a private page behind a key (`docs/deploy.md`, "Turn on the feedback page"); the key is never in the repo.
+- **Version:** bump `VERSION`: minor (0.19.1 → 0.20.0) for new features, patch (0.19.0 → 0.19.1) for fixes and tuning. The build is named after it ("0.20.0: customers who ask for quality").
+- **Branch / PR:** `release/<version>`, one PR for the build, one commit per issue, `Closes #N` for each. PR title `<version>: <short summary>`. A single change outside a build uses a plain prefix (`fix/`, `docs/`, `art/`, `ci/`).
+- **Before the PR:** the tests under "Test before opening a PR" above, plus `npm test` in `realtime/` if the rooms changed.
+- **Docs in the same PR:** `CHANGELOG.md`, the GDD Decision Log for every decision made, `docs/systems.md` for any system change, the current playtest guide (`docs/playtest-m2.md` for M2) with the new steps, `docs/deploy.md` for any manual step.
 - **Watch for:** new database tables or columns need a new `server/migrations/NNN_*.sql`. Manual steps for Marz (SiteGround, config.php) need click-by-click instructions in `docs/`.
